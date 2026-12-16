@@ -33,6 +33,8 @@ class NoWheelFilter(QtCore.QObject):
 def block_wheel(root: QtWidgets.QWidget) -> None:
     """``root`` 内の入力欄・ドロップダウン・スライダー・タブを、ホイールに反応させなくする。
 
+    ホイールを回しただけでフォーカスが移らないように、``WheelFocus`` の部品は ``StrongFocus`` に変える。
+
     部品をすべて作った後に呼ぶ。``QScrollBar`` は対象外（表やリストはホイールでスクロールできる）。
 
     Args:
@@ -41,8 +43,12 @@ def block_wheel(root: QtWidgets.QWidget) -> None:
     wheel_filter = NoWheelFilter(root)  # root を親にする（Python の参照が消えても解放されない）
     for kind in (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox, QtWidgets.QAbstractSlider, QtWidgets.QTabBar):
         for widget in root.findChildren(kind):
-            if not isinstance(widget, QtWidgets.QScrollBar):
-                widget.installEventFilter(wheel_filter)
+            if isinstance(widget, QtWidgets.QScrollBar):
+                continue
+            # WheelFocus のままだと、フィルターで止めても、ホイールを回しただけでフォーカスが移る
+            if widget.focusPolicy() == Qt.FocusPolicy.WheelFocus:
+                widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            widget.installEventFilter(wheel_filter)
 
 
 class WeightView(QtWidgets.QTableView):

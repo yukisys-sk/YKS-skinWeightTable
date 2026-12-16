@@ -368,6 +368,72 @@ def test_wheel() -> None:
     w.view.setMaximumHeight(height[1])
 
 
+def wheel_moves_focus(widget, holder) -> list[str]:
+    """``holder`` にフォーカスがある状態で ``widget`` の上のホイールを回し、フォーカスが移った送り先を返す。
+
+    フォーカスはウィンドウへの入力として送ったホイールでだけ移るため、``send_wheel`` を使う。
+
+    Args:
+        widget: ホイールを回す部品。
+        holder: 最初にフォーカスを持つ部品（同じウィンドウ内）。
+
+    Returns:
+        フォーカスが移ったときの送り先の型名と回転量。移らなければ空。
+    """
+    from PySide6 import QtWidgets
+    targets = [widget]
+    if hasattr(widget, "lineEdit") and widget.lineEdit() is not None:
+        targets.append(widget.lineEdit())
+    moved = []
+    for target in targets:
+        for delta in (120, -120):
+            holder.setFocus()
+            QtWidgets.QApplication.processEvents()
+            if holder.window().focusWidget() is not holder:
+                raise RuntimeError(f"最初のフォーカスを当てられません: {type(holder).__name__}")
+            send_wheel(target, delta)
+            if holder.window().focusWidget() is not holder:
+                moved.append(f"{type(target).__name__}{delta:+d}")
+    return moved
+
+
+def test_wheel_focus() -> None:
+    """ホイールを回してもフォーカスが移らず、表の数字キー入力がそのまま使えることを確認する。"""
+    from PySide6 import QtWidgets
+    from PySide6.QtCore import QItemSelectionModel as S
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    w = win()
+    w.reload(force=True)
+    sel = w.view.selectionModel()
+    sel.clear()
+    sel.select(w.model.index(2, 1), S.SelectionFlag.Select)
+
+    for name in ("slider", "limit_box", "digit_box", "value_box", "ratio_box", "iter_box", "axis_box", "dir_box"):
+        widget = getattr(w, name)
+        moved = wheel_moves_focus(widget, w.view)
+        check(f"wheel keeps focus on table ({name})", not moved, str(moved))
+
+        # 表を選んだ → ホイールを回した → 数字を打つ、で入力小窓が開く
+        w.view.setFocus()
+        send_wheel(widget, -120)
+        w._input_popup = None
+        QTest.keyClick(w.windowHandle(), Qt.Key.Key_7)
+        QtWidgets.QApplication.processEvents()
+        popup = w._input_popup
+        typed = popup.box.lineEdit().text() if popup is not None else None
+        check(f"digit opens popup after wheel ({name})", typed == "7", repr(typed))
+        if popup is not None:
+            popup.close()
+
+    w.open_smooth_settings()
+    sw = w._smooth_settings
+    for name in ("ratio", "iterations"):
+        moved = wheel_moves_focus(getattr(sw, name), sw.keep_zero)
+        check(f"wheel keeps focus (smooth {name})", not moved, str(moved))
+    sw.close()
+
+
 def shot() -> None:
     """ウィンドウのスクリーンショットを保存する。"""
     out = os.environ.get("SIWE_SHOT_DIR")
@@ -398,5 +464,5 @@ def schedule(steps) -> None:
         make(fn, i)
 
 
-schedule([setup, test_table, test_apply, test_lock, test_header_double_click, test_edit_mode_undo, test_tools, test_input_popup_and_slider, test_wheel, shot,
+schedule([setup, test_table, test_apply, test_lock, test_header_double_click, test_edit_mode_undo, test_tools, test_input_popup_and_slider, test_wheel, test_wheel_focus, shot,
           test_new_file_closes_window, test_unregister_closes_window, finish])
