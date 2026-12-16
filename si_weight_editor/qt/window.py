@@ -20,7 +20,7 @@ from .. import table
 from .. import mesh_io
 from ..core import weight_math as wm
 from .model import Snapshot, VerticalHeader, WeightModel
-from .widgets import InputPopup, RuleEditor, SmoothSettings, WeightView
+from .widgets import InputPopup, RuleEditor, SmoothSettings, WeightView, block_wheel
 
 ICON_DIR = Path(__file__).parent / "icons"
 # ボタンの文字ラベル。``icons/<キー>.png`` を置くと、そのボタンだけ文字の代わりに画像（自作のアイコン）を使う
@@ -91,6 +91,7 @@ class SkinWeightWindow(QtWidgets.QMainWindow):
         self.model = WeightModel(self)
         self.buttons: dict[str, QtWidgets.QPushButton] = {}
         self._build_ui()
+        block_wheel(self)
         self.reload()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._poll)
