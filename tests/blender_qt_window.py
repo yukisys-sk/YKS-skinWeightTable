@@ -246,6 +246,128 @@ def test_input_popup_and_slider() -> None:
     check("unlock all", not any(w.model.snap.locked))
 
 
+def send_wheel(widget, delta: int) -> None:
+    """ウィジェットの中央へホイール 1 段分を送る（``delta`` は ±120）。
+
+    ``sendEvent`` で作ったイベントは子から親へ伝わらないため、実際の操作と同じくウィンドウへの入力として送る。
+
+    Args:
+        widget: マウスが乗っている部品。
+        delta: ホイールの回転量。
+    """
+    from PySide6 import QtCore, QtWidgets
+    from PySide6.QtTest import QTest
+    QtWidgets.QApplication.processEvents()
+    top = widget.window()
+    pos = widget.mapTo(top, widget.rect().center())
+    hit = top.childAt(pos)
+    if hit is None or not (hit is widget or widget.isAncestorOf(hit)):
+        raise RuntimeError(f"ホイールの送り先が別の部品に隠れています: {type(widget).__name__} -> {type(hit).__name__}")
+    QTest.wheelEvent(top.windowHandle(), QtCore.QPointF(pos), QtCore.QPoint(0, delta))
+    QtWidgets.QApplication.processEvents()
+
+
+def check_no_wheel(name: str, widget, read) -> None:
+    """フォーカスを当てた部品に上下のホイールを送り、値が変わらないことを確認する。
+
+    実際のマウス操作は子の入力欄に届いて親へ伝わるので、``lineEdit`` があればそこにも送る。
+
+    Args:
+        name: 結果に出す名前。
+        widget: 対象の部品。
+        read: 現在の値を返す関数。
+    """
+    targets = [widget]
+    if hasattr(widget, "lineEdit") and widget.lineEdit() is not None:
+        targets.append(widget.lineEdit())
+    widget.setFocus()
+    before = read()
+    seen = []
+    for target in targets:
+        for delta in (120, -120):
+            send_wheel(target, delta)
+            seen.append(read())
+    check(f"wheel keeps {name}", all(v == before for v in seen), f"{before!r} -> {seen!r}")
+
+
+def test_wheel() -> None:
+    """ホイールで値と選択が変わらないこと、表はスクロールできることを確認する。"""
+    from PySide6.QtCore import QItemSelectionModel as S
+    w = win()
+    w.reload(force=True)
+    sel = w.view.selectionModel()
+    sel.clear()
+    sel.select(w.model.index(2, 1), S.SelectionFlag.Select)
+
+    def weights() -> dict:
+        """頂点 2 の現在のウェイトを返す。"""
+        return mesh_io.read_weights(obj_(), [2])[2]
+
+    # ライブスライダー（ウェイトを書き込むので最優先）: 押していないとき
+    w.slider.blockSignals(True)
+    w.slider.setValue(500)
+    w.slider.blockSignals(False)
+    before = weights()
+    check_no_wheel("slider position", w.slider, w.slider.value)
+    check("wheel keeps weights (slider idle)", weights() == before, f"{before} -> {weights()}")
+
+    # ライブスライダー: ドラッグ中（押している状態）
+    w.slider.setValue(0)
+    w.slider.sliderPressed.emit()
+    w.slider.setValue(500)
+    before = weights()
+    for delta in (120, -120, -120):
+        send_wheel(w.slider, delta)
+    check("wheel keeps weights (slider dragging)", weights() == before, f"{before} -> {weights()}")
+    check("wheel keeps slider while dragging", w.slider.value() == 500, str(w.slider.value()))
+    w.slider.sliderReleased.emit()
+    bpy.ops.ed.undo()
+    w.reload(force=True)
+
+    # 数値欄とドロップダウン（中ほどの値にして、上下どちらにも動けるようにする）
+    w.limit_box.setValue(4)
+    w.digit_box.setValue(3)
+    w.value_box.setValue(0.5)
+    w.ratio_box.setValue(50)
+    w.iter_box.setValue(5)
+    w.axis_box.setCurrentIndex(1)
+    check_no_wheel("limit_box", w.limit_box, w.limit_box.value)
+    check_no_wheel("digit_box", w.digit_box, w.digit_box.value)
+    check_no_wheel("value_box", w.value_box, w.value_box.value)
+    check_no_wheel("ratio_box", w.ratio_box, w.ratio_box.value)
+    check_no_wheel("iter_box", w.iter_box, w.iter_box.value)
+    check_no_wheel("axis_box", w.axis_box, w.axis_box.currentIndex)
+    check_no_wheel("dir_box", w.dir_box, w.dir_box.currentIndex)
+
+    # 後から作る小窓
+    w.open_input()
+    popup = w._input_popup
+    popup.box.setValue(0.5)
+    check_no_wheel("popup box", popup.box, popup.box.value)
+    popup.close()
+    w.open_smooth_settings()
+    sw = w._smooth_settings
+    check_no_wheel("smooth ratio", sw.ratio, sw.ratio.value)
+    check_no_wheel("smooth iterations", sw.iterations, sw.iterations.value)
+    sw.close()
+
+    # 表はホイールでスクロールでき、選択は変わらない
+    height = (w.view.minimumHeight(), w.view.maximumHeight())
+    w.view.setFixedHeight(80)
+    from PySide6 import QtWidgets
+    QtWidgets.QApplication.processEvents()
+    bar = w.view.verticalScrollBar()
+    check("table is scrollable", bar.maximum() > 0, str(bar.maximum()))
+    selected = w._selected_pairs()
+    for name, target in (("viewport", w.view.viewport()), ("scrollbar", bar)):
+        bar.setValue(0)
+        send_wheel(target, -120)
+        check(f"wheel scrolls table ({name})", bar.value() > 0, str(bar.value()))
+    check("wheel keeps selection", w._selected_pairs() == selected, f"{selected} -> {w._selected_pairs()}")
+    w.view.setMinimumHeight(height[0])
+    w.view.setMaximumHeight(height[1])
+
+
 def shot() -> None:
     """ウィンドウのスクリーンショットを保存する。"""
     out = os.environ.get("SIWE_SHOT_DIR")
@@ -276,5 +398,5 @@ def schedule(steps) -> None:
         make(fn, i)
 
 
-schedule([setup, test_table, test_apply, test_lock, test_header_double_click, test_edit_mode_undo, test_tools, test_input_popup_and_slider, shot,
+schedule([setup, test_table, test_apply, test_lock, test_header_double_click, test_edit_mode_undo, test_tools, test_input_popup_and_slider, test_wheel, shot,
           test_new_file_closes_window, test_unregister_closes_window, finish])

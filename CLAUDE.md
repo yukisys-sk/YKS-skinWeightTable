@@ -55,7 +55,8 @@ Maya 用 [SIWeightEditor](https://github.com/ShikouYamaue/SIWeightEditor)（MIT,
   - bpy のオブジェクトをウィジェットに保持しない（Undo / File > Open 後に無効になる）。名前で引く
   - `data()` の中で bpy に触れない（`Snapshot` に一括で写してから描く）
   - タイマーから呼んだオペレーターは Undo ステップを積まない。データを変える操作の後は `ed.undo_push` を呼ぶ（`window.DATA_OPS`）
+- ホイールで値と選択を変えない（表のスクロールは残す）。入力欄・ドロップダウン・スライダー・タブを持つウィンドウは、部品を作った後に `widgets.block_wheel(self)` を呼ぶ
 - アンロード / File > New では `runtime.close_all()` で閉じる（`__init__.py`）
 - ボタンは文字ラベルが基本（`window.BUTTON_LABELS`）。元の SIWeightEditor のアイコン画像は権利関係を明確にするため使わない。自作のアイコンは `qt/icons/<キー>.png`（キーは `BUTTON_LABELS` と同じ）を置くとそのボタンだけ画像になる
-- 試験: `tests/blender_qt_window.py`（GUI モード）。zip を隔離プロファイルにインストールして検証する手順は、`BLENDER_USER_CONFIG` / `BLENDER_USER_SCRIPTS` / `BLENDER_USER_EXTENSIONS` を一時フォルダにして `extension install-file -r user_default --enable` を使う
+- 試験: `tests/blender_qt_window.py`（GUI モード）。ホイールの試験は `QTest.wheelEvent` で送る（`sendEvent` で作ったイベントは子から親へ伝わらず、空振りする）。zip を隔離プロファイルにインストールして検証する手順は、`BLENDER_USER_CONFIG` / `BLENDER_USER_SCRIPTS` / `BLENDER_USER_EXTENSIONS` を一時フォルダにして `extension install-file -r user_default --enable` を使う
 

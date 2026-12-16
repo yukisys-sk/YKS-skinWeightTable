@@ -11,6 +11,40 @@ from PySide6.QtCore import Qt, Signal
 NUMBER_KEYS = set("0123456789.-")
 
 
+class NoWheelFilter(QtCore.QObject):
+    """ホイールで値や選択が変わらないようにするイベントフィルター。"""
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """ホイールは部品に届けず、親の部品に任せる。
+
+        Args:
+            watched: 対象の部品。
+            event: イベント。
+
+        Returns:
+            ホイールなら True（``ignore`` だけで False を返すと部品に届き、値が変わる）。
+        """
+        if event.type() == QtCore.QEvent.Type.Wheel:
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
+
+def block_wheel(root: QtWidgets.QWidget) -> None:
+    """``root`` 内の入力欄・ドロップダウン・スライダー・タブを、ホイールに反応させなくする。
+
+    部品をすべて作った後に呼ぶ。``QScrollBar`` は対象外（表やリストはホイールでスクロールできる）。
+
+    Args:
+        root: ウィンドウなど、部品の親。
+    """
+    wheel_filter = NoWheelFilter(root)  # root を親にする（Python の参照が消えても解放されない）
+    for kind in (QtWidgets.QAbstractSpinBox, QtWidgets.QComboBox, QtWidgets.QAbstractSlider, QtWidgets.QTabBar):
+        for widget in root.findChildren(kind):
+            if not isinstance(widget, QtWidgets.QScrollBar):
+                widget.installEventFilter(wheel_filter)
+
+
 class WeightView(QtWidgets.QTableView):
     """数字キーの直接入力と、右クリックを通知するテーブルビュー。"""
 
@@ -52,6 +86,7 @@ class InputPopup(QtWidgets.QWidget):
         lay.addWidget(self.box)
         self.box.lineEdit().returnPressed.connect(self._accept)
         self.setFixedWidth(90)
+        block_wheel(self)
 
     def open_at(self, pos: QtCore.QPoint, value: float, typed: str = "") -> None:
         """指定位置に小窓を出す。
@@ -114,6 +149,7 @@ class SmoothSettings(QtWidgets.QWidget):
         self.iterations.valueChanged.connect(lambda v: self.changed.emit("smooth_iterations", v))
         self.keep_zero.toggled.connect(lambda v: self.changed.emit("smooth_keep_zero", bool(v)))
         self.obey_limit.toggled.connect(lambda v: self.changed.emit("smooth_obey_limit", bool(v)))
+        block_wheel(self)
 
     def set_values(self, amount: float, iterations: int, keep_zero: bool, obey_limit: bool) -> None:
         """通知を出さずに表示を更新する（本体側で値が変わったとき用）。
